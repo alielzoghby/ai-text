@@ -2,6 +2,8 @@
 
 Production-ready Node.js backend for fixing and improving text using OpenRouter API.
 
+There is no hosted demo: the service needs an OpenRouter API key, so run it locally with the environment variables below.
+
 ## Features
 
 - ✅ Fix grammar, spelling, and punctuation
