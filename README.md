@@ -34,14 +34,20 @@ npm install
 ```env
 PORT=3000
 NODE_ENV=development
+# Provider: set GEMINI_API_KEY to use Google Gemini (free tier), or OPENROUTER_API_KEY for OpenRouter.
+GEMINI_API_KEY=your_gemini_api_key_here
 OPENROUTER_API_KEY=your_openrouter_api_key_here
+# Optional overrides
+# AI_PROVIDER=gemini|openrouter        (default: gemini when GEMINI_API_KEY is set)
+# GEMINI_MODEL=gemini-3.5-flash-lite
+# OPENROUTER_MODEL=anthropic/claude-haiku-5.5
 
 # Optional: For tracking (used in API headers)
 APP_URL=http://localhost:3000
 APP_NAME=AI Text Backend
 ```
 
-   Get your OpenRouter API key from: https://openrouter.ai/keys
+   Get a Gemini API key from Google AI Studio (https://aistudio.google.com/apikey) or an OpenRouter key from https://openrouter.ai/keys
 
 3. Start the development server:
 ```bash
@@ -142,7 +148,9 @@ src/
 
 ## Model Configuration
 
-The default model used is `openai/gpt-3.5-turbo`. You can change this in `src/config/openrouter.config.js` to use any model supported by OpenRouter.
+- Gemini (used when `GEMINI_API_KEY` is set): `gemini-3.5-flash-lite` with minimal thinking. Override with `GEMINI_MODEL`. On the free tier Google may use the submitted text to improve its products.
+- OpenRouter: `anthropic/claude-haiku-5.5`. Override with `OPENROUTER_MODEL`.
+- Force one with `AI_PROVIDER=gemini` or `AI_PROVIDER=openrouter`.
 
 ## License
 

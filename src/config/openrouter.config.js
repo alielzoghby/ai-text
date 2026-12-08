@@ -3,10 +3,7 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-if (!process.env.OPENROUTER_API_KEY) {
-  throw new Error('OPENROUTER_API_KEY is not set in environment variables');
-}
-
+// Checked when a request is made, so the server still starts when only GEMINI_API_KEY is set.
 const API_KEY = process.env.OPENROUTER_API_KEY;
 
 /**
@@ -33,6 +30,9 @@ const openrouter = {
    * @returns {Promise<string>} - Generated text
    */
   async generateCompletion({ systemMessage, userMessage, maxTokens = 200 }) {
+    if (!API_KEY) {
+      throw new Error('OPENROUTER_API_KEY is not set in environment variables');
+    }
     try {
       const messages = [
         {

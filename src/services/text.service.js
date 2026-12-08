@@ -1,4 +1,16 @@
 import openrouter from '../config/openrouter.config.js';
+import gemini from '../config/gemini.config.js';
+
+/**
+ * AI_PROVIDER=gemini|openrouter picks the provider; when unset, Gemini is used
+ * if GEMINI_API_KEY is set, otherwise OpenRouter.
+ */
+const getProvider = () => {
+  const choice = (process.env.AI_PROVIDER || '').toLowerCase();
+  if (choice === 'gemini') return gemini;
+  if (choice === 'openrouter') return openrouter;
+  return gemini.isConfigured() ? gemini : openrouter;
+};
 
 const MAX_TEXT_LENGTH = 2000;
 const MAX_TOKENS = 1000;
@@ -42,7 +54,7 @@ const getSystemMessage = (tone) => {
 };
 
 /**
- * Fixes and improves text using OpenRouter API
+ * Fixes and improves text using the configured AI provider
  * @param {string} text - The text to fix and improve
  * @param {string} tone - The desired tone (professional | friendly | casual | formal)
  * @returns {Promise<string>} - The improved text
@@ -69,7 +81,7 @@ const fixText = async (text, tone = 'professional') => {
   try {
     const systemMessage = getSystemMessage(tone);
 
-    const improvedText = await openrouter.generateCompletion({
+    const improvedText = await getProvider().generateCompletion({
       systemMessage,
       userMessage: text,
       maxTokens: MAX_TOKENS
@@ -77,7 +89,7 @@ const fixText = async (text, tone = 'professional') => {
 
     return improvedText;
   } catch (error) {
-    // Re-throw OpenRouter errors (they're already formatted)
+    // Re-throw provider errors (they're already formatted)
     if (error instanceof Error) {
       throw error;
     }
