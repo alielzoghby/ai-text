@@ -46,10 +46,10 @@ const openrouter = {
       ];
 
       const response = await openRouterClient.chat.send({
-        model: 'openai/gpt-3.5-turbo', // Default model, can be changed
+        // openai/gpt-3.5-turbo was removed from OpenRouter (404). Override with OPENROUTER_MODEL.
+        model: process.env.OPENROUTER_MODEL || 'anthropic/claude-haiku-5.5',
         messages: messages,
         max_tokens: maxTokens,
-        temperature: 0.7,
         stream: false
       });
 
