@@ -75,10 +75,11 @@ const TRANSLATE_IMAGE_SCHEMA = {
         type: 'OBJECT',
         properties: {
           box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
+          line_count: { type: 'INTEGER' },
           text: { type: 'STRING' },
           translation: { type: 'STRING' }
         },
-        required: ['box_2d', 'text', 'translation']
+        required: ['box_2d', 'line_count', 'text', 'translation']
       }
     },
     full_translation: { type: 'STRING' }
@@ -120,9 +121,12 @@ const gemini = {
   async translateImage({ imageBase64, mimeType, targetLanguage }) {
     const prompt = [
       `Read all the text in this screenshot and translate it into ${targetLanguage}.`,
-      'Return one block per visual line of text (or per short UI label), in reading order.',
-      'For each block give box_2d = [ymin, xmin, ymax, xmax] of that text, normalized to 0-1000,',
-      'the original text, and its translation. Keep names, numbers, code and URLs unchanged.',
+      'Return one block per paragraph, chat message or UI label, in reading order: when a sentence wraps',
+      'onto several lines, those lines are ONE block, translated as one sentence. Never split a sentence across blocks.',
+      'For each block give box_2d = [ymin, xmin, ymax, xmax] tightly around all of its lines, normalized to 0-1000,',
+      'line_count = how many visual lines the original block has,',
+      'the original text, and its translation. Keep names, numbers, code, URLs and common technical terms',
+      '(e.g. staging, build, PR, pipeline) unchanged.',
       `If text is already in ${targetLanguage}, copy it as the translation.`,
       `full_translation is the whole text translated as natural flowing ${targetLanguage} prose, with line breaks between paragraphs.`,
       'If there is no text, return an empty blocks array and an empty full_translation.'
@@ -152,6 +156,7 @@ const gemini = {
       .filter((b) => Array.isArray(b.box_2d) && b.box_2d.length === 4 && typeof b.translation === 'string')
       .map((b) => ({
         box_2d: b.box_2d.map((n) => Math.max(0, Math.min(1000, Math.round(Number(n) || 0)))),
+        line_count: Math.max(1, Math.min(50, Math.round(Number(b.line_count) || 1))),
         text: String(b.text || ''),
         translation: b.translation.trim()
       }))
