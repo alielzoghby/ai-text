@@ -83,7 +83,7 @@ const getSystemMessage = (tone, action = 'fix', options = {}) => {
   ].join(' ');
 
   const output = explain
-    ? `Return the improved text, then a line with exactly ${NOTES_MARK}, then up to 5 short lines in ${explainLanguage}, each starting with "- ", explaining one mistake you fixed as: wrong → right: why. If nothing was wrong, write nothing after ${NOTES_MARK}. No other commentary.`
+    ? `Return the improved text, then a line with exactly ${NOTES_MARK}, then up to 5 short lines in ${explainLanguage}, each starting with "- ", explaining one mistake you fixed as: wrong → right: why. Write the notes in ${explainLanguage} even when the text is in another language: keep the wrong and right words as they are, but the explanation after them must be in ${explainLanguage}. If nothing was wrong, write nothing after ${NOTES_MARK}. No other commentary.`
     : 'Return only the improved text without any explanations, quotes or additional commentary.';
   return `${toneMessage} ${rules} ${output}`;
 };

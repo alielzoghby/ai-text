@@ -301,6 +301,7 @@ describe('glossary, custom instruction, explain', () => {
     assert.deepEqual(json, { result: 'I have an apple.', model: 'lite-a',
       notes: ['has → have: "I" takes have', 'a → an: before a vowel'] });
     assert.match(systemPrompt(), /---NOTES---, then up to 5 short lines in Arabic/);
+    assert.match(systemPrompt(), /Write the notes in Arabic even when the text is in another language/);
   });
   test('explain with nothing to fix: no notes', async () => {
     script['lite-a'] = [{ text: 'All good.\n---NOTES---' }];
