@@ -338,3 +338,62 @@ describe('rate limit', () => {
     assert.equal((await api('/api/models')).status, 200);
   });
 });
+
+describe('POST /api/suggest-reply', () => {
+  test('drafts a reply in the chosen language and tone, with the hint and glossary', async () => {
+    const { status, json } = await api('/api/suggest-reply', {
+      body: { text: 'Can you check the build today?', tone: 'friendly', hint: 'yes, after lunch', keep: ['Madar'] }
+    });
+    assert.equal(status, 200);
+    assert.deepEqual(json, { reply: 'answer from lite-a', model: 'lite-a' });
+    const prompt = systemPrompt();
+    assert.match(prompt, /message the user RECEIVED/);
+    assert.match(prompt, /in English, written as the user \(first person\), in a warm, friendly and natural tone/);
+    assert.match(prompt, /What the user wants to say in the reply: yes, after lunch/);
+    assert.match(prompt, /Never invent facts/);
+    assert.match(prompt, /"Madar"/);
+    assert.equal(calls.at(-1).body.contents[0].parts[0].text, 'Can you check the build today?');
+  });
+  test('no hint: no hint line', async () => {
+    await api('/api/suggest-reply', { body: { text: 'ping', language: 'Arabic' } });
+    assert.doesNotMatch(systemPrompt(), /What the user wants to say/);
+    assert.match(systemPrompt(), /in Arabic, written as the user/);
+  });
+  test('validation', async () => {
+    const bad = [{}, { text: '  ' }, { text: 'x'.repeat(4001) }, { text: 'x', tone: 'rude' }, { text: 'x', hint: 'h'.repeat(301) },
+      { text: 'x', hint: 5 }, { text: 'x', language: 'en; drop rules' }, { text: 'x', model: 'nope' }, { text: 'x', keep: 'Madar' }];
+    for (const body of bad) {
+      assert.equal((await api('/api/suggest-reply', { body })).status, 400, JSON.stringify(body).slice(0, 50));
+    }
+    assert.equal(calls.length, 0);
+  });
+  test('falls back like the other endpoints', async () => {
+    script['lite-a'] = [503];
+    const { status, json } = await api('/api/suggest-reply', { body: { text: 'ping' } });
+    assert.equal(status, 200);
+    assert.equal(json.model, 'lite-b');
+  });
+});
+
+describe('POST /api/summarize', () => {
+  test('summarizes in Arabic by default, up to 12000 characters', async () => {
+    const thread = 'Ali: build is red.\n'.repeat(600); // ~11000 chars
+    const { status, json } = await api('/api/summarize', { body: { text: thread } });
+    assert.equal(status, 200);
+    assert.deepEqual(json, { summary: 'answer from lite-a', model: 'lite-a' });
+    assert.match(systemPrompt(), /You summarize text for a busy software engineer, in Arabic/);
+    assert.match(systemPrompt(), /action items/);
+  });
+  test('language, model and glossary', async () => {
+    await api('/api/summarize', { body: { text: 'long email', language: 'English', model: 'flash-c', keep: ['Madar'] } });
+    assert.equal(calls.at(-1).model, 'flash-c');
+    assert.match(systemPrompt(), /in English/);
+    assert.match(systemPrompt(), /"Madar"/);
+  });
+  test('validation', async () => {
+    for (const body of [{}, { text: '' }, { text: 'x'.repeat(12001) }, { text: 'x', language: '' }, { text: 'x', model: 'nope' }]) {
+      assert.equal((await api('/api/summarize', { body })).status, 400, JSON.stringify(body).slice(0, 50));
+    }
+    assert.equal(calls.length, 0);
+  });
+});
