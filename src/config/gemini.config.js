@@ -21,6 +21,16 @@ const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS || '')
   .map((m) => m.trim())
   .filter(Boolean);
 
+const unique = (list) => [...new Set(list.filter(Boolean))];
+// Models a client may pick per request (tray "Text model" / "Image model" menus).
+// Default: the configured models plus their fallbacks, so nobody can spend the key on other models.
+const ALLOWED_MODELS = unique([
+  ...(process.env.GEMINI_ALLOWED_MODELS || '').split(',').map((m) => m.trim()),
+  MODEL,
+  VISION_MODEL,
+  ...FALLBACK_MODELS
+]);
+
 const num = (value, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -102,16 +112,17 @@ const generateOnce = async (model, body, timeoutMs) => {
  * generateContent with retries and model fallback.
  * Transient errors are retried with backoff, then the next model in the chain is tried,
  * all within TOTAL_BUDGET_MS. Errors carry messages the error middleware maps to status codes.
- * @param {string} model - preferred model; FALLBACK_MODELS follow it
+ * @param {string} model - preferred model; the configured default and FALLBACK_MODELS follow it
+ * @param {string} defaultModel - the configured model for this kind of request
  * @param {Object} body - generateContent request body
  * @param {number} attemptTimeoutMs - max time for a single call
  */
-const generate = async (model, body, attemptTimeoutMs) => {
+const generate = async (model, body, attemptTimeoutMs, defaultModel = model) => {
   if (!API_KEY) {
     throw new Error('GEMINI_API_KEY is not set in environment variables');
   }
 
-  const models = [model, ...FALLBACK_MODELS.filter((m) => m !== model)];
+  const models = unique([model, defaultModel, ...FALLBACK_MODELS]);
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastError;
 
@@ -163,20 +174,31 @@ const TRANSLATE_IMAGE_SCHEMA = {
 const gemini = {
   isConfigured: () => Boolean(API_KEY),
 
+  /** What the server runs on, for clients to show and pick from. */
+  models: () => ({
+    text: MODEL,
+    image: VISION_MODEL,
+    fallbacks: FALLBACK_MODELS,
+    allowed: ALLOWED_MODELS
+  }),
+
+  isAllowedModel: (model) => ALLOWED_MODELS.includes(model),
+
   /**
    * Generate text completion using the Gemini API
    * @param {Object} options - Completion options
    * @param {string} options.systemMessage - System instruction
    * @param {string} options.userMessage - User message/text
    * @param {number} options.maxTokens - Maximum output tokens
+   * @param {string} [options.model] - one of the allowed models; default GEMINI_MODEL
    * @returns {Promise<string>} - Generated text
    */
-  async generateCompletion({ systemMessage, userMessage, maxTokens = 1000 }) {
-    return generate(MODEL, {
+  async generateCompletion({ systemMessage, userMessage, maxTokens = 1000, model }) {
+    return generate(model || MODEL, {
       systemInstruction: { parts: [{ text: systemMessage }] },
       contents: [{ role: 'user', parts: [{ text: userMessage }] }],
       generationConfig: { maxOutputTokens: maxTokens, ...thinkingConfig() }
-    }, TEXT_TIMEOUT_MS);
+    }, TEXT_TIMEOUT_MS, MODEL);
   },
 
   /**
@@ -185,10 +207,11 @@ const gemini = {
    * @param {string} options.imageBase64 - PNG/JPEG bytes, base64
    * @param {string} options.mimeType - image/png | image/jpeg | image/webp
    * @param {string} options.targetLanguage - e.g. "Arabic"
+   * @param {string} [options.model] - one of the allowed models; default GEMINI_VISION_MODEL
    * @returns {Promise<{blocks: Array<{box_2d: number[], text: string, translation: string}>, full_translation: string}>}
    *   box_2d is [ymin, xmin, ymax, xmax] normalized to 0-1000.
    */
-  async translateImage({ imageBase64, mimeType, targetLanguage }) {
+  async translateImage({ imageBase64, mimeType, targetLanguage, model }) {
     const prompt = [
       `Read all the text in this screenshot and translate it into ${targetLanguage}.`,
       'Return one block per paragraph, chat message or UI label, in reading order: when a sentence wraps',
@@ -202,7 +225,7 @@ const gemini = {
       'If there is no text, return an empty blocks array and an empty full_translation.'
     ].join(' ');
 
-    const raw = await generate(VISION_MODEL, {
+    const raw = await generate(model || VISION_MODEL, {
       contents: [{
         role: 'user',
         parts: [{ inlineData: { mimeType, data: imageBase64 } }, { text: prompt }]
@@ -213,7 +236,7 @@ const gemini = {
         responseSchema: TRANSLATE_IMAGE_SCHEMA,
         ...thinkingConfig()
       }
-    }, IMAGE_TIMEOUT_MS);
+    }, IMAGE_TIMEOUT_MS, VISION_MODEL);
 
     let parsed;
     try {
