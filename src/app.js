@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import textRoutes from './routes/text.route.js';
 import errorMiddleware from './middlewares/error.middleware.js';
 import authMiddleware from './middlewares/auth.middleware.js';
+import rateLimitMiddleware from './middlewares/rateLimit.middleware.js';
 
 // Load environment variables
 dotenv.config();
@@ -26,8 +27,9 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Routes (/health above stays open; everything under /api needs the API key when API_SECRET is set)
-app.use('/api', authMiddleware, textRoutes);
+// Routes (/health above stays open; everything under /api needs the API key when API_SECRET is set,
+// and is capped per client by RATE_LIMIT_PER_MINUTE)
+app.use('/api', authMiddleware, rateLimitMiddleware, textRoutes);
 
 // Global error handling middleware (must be last)
 app.use(errorMiddleware);

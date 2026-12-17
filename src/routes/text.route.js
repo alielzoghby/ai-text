@@ -15,6 +15,22 @@ const checkModel = (model) => {
   return null;
 };
 
+const LANGUAGE = /^[\p{L} ()-]{2,40}$/u;
+const MAX_KEEP_WORDS = 100;
+const MAX_KEEP_WORD_LENGTH = 60;
+const MAX_INSTRUCTION_LENGTH = 500;
+
+/** keep: the client's glossary, words the model must not change. Returns [error, words]. */
+const checkKeep = (keep) => {
+  if (keep === undefined || keep === null) return [null, []];
+  const ok = Array.isArray(keep) && keep.length <= MAX_KEEP_WORDS &&
+    keep.every((w) => typeof w === 'string' && w.trim() && w.length <= MAX_KEEP_WORD_LENGTH && !/["\r\n]/.test(w));
+  if (!ok) {
+    return [`keep must be a list of up to ${MAX_KEEP_WORDS} words (each up to ${MAX_KEEP_WORD_LENGTH} characters, no quotes or line breaks)`, []];
+  }
+  return [null, [...new Set(keep.map((w) => w.trim()))]];
+};
+
 /**
  * GET /api/models
  * The models the server uses by default and the ones a client may pick.
@@ -42,7 +58,7 @@ router.post('/translate-image', async (req, res, next) => {
     if (!IMAGE_TYPES.includes(mimeType)) {
       return res.status(400).json({ error: 'Validation error', message: `mimeType must be one of: ${IMAGE_TYPES.join(', ')}` });
     }
-    if (typeof targetLanguage !== 'string' || !/^[\p{L} ()-]{2,40}$/u.test(targetLanguage)) {
+    if (typeof targetLanguage !== 'string' || !LANGUAGE.test(targetLanguage)) {
       return res.status(400).json({ error: 'Validation error', message: 'targetLanguage must be a language name, e.g. "Arabic"' });
     }
     const modelError = checkModel(model);
@@ -67,12 +83,12 @@ router.post('/translate-image', async (req, res, next) => {
 
 /**
  * POST /api/translate-text
- * Body: { text: string, targetLanguage?: string (default "Arabic"), model?: string }
+ * Body: { text: string, targetLanguage?: string (default "Arabic"), model?: string, keep?: string[] }
  * Returns: { translation, model }
  */
 router.post('/translate-text', async (req, res, next) => {
   try {
-    const { text, targetLanguage = 'Arabic', model } = req.body || {};
+    const { text, targetLanguage = 'Arabic', model, keep } = req.body || {};
 
     if (typeof text !== 'string' || text.trim().length === 0) {
       return res.status(400).json({ error: 'Validation error', message: 'text (a non-empty string) is required' });
@@ -83,7 +99,7 @@ router.post('/translate-text', async (req, res, next) => {
         message: `Text exceeds maximum length of ${textService.MAX_TRANSLATE_LENGTH} characters`
       });
     }
-    if (typeof targetLanguage !== 'string' || !/^[\p{L} ()-]{2,40}$/u.test(targetLanguage)) {
+    if (typeof targetLanguage !== 'string' || !LANGUAGE.test(targetLanguage)) {
       return res.status(400).json({ error: 'Validation error', message: 'targetLanguage must be a language name, e.g. "Arabic"' });
     }
     const modelError = checkModel(model);
@@ -91,7 +107,12 @@ router.post('/translate-text', async (req, res, next) => {
       return res.status(400).json({ error: 'Validation error', message: modelError });
     }
 
-    const out = await textService.translateText(text, targetLanguage, model || undefined);
+    const [keepError, keepWords] = checkKeep(keep);
+    if (keepError) {
+      return res.status(400).json({ error: 'Validation error', message: keepError });
+    }
+
+    const out = await textService.translateText(text, targetLanguage, model || undefined, keepWords);
     res.status(200).json({ translation: out.text, model: out.model });
   } catch (error) {
     next(error);
@@ -102,11 +123,14 @@ router.post('/translate-text', async (req, res, next) => {
  * POST /api/fix-text
  * Fixes and improves text with the configured provider
  * Body: { text: string, tone?: string, model?: string (Gemini only, one of GET /api/models allowed),
- *         action?: 'fix' | 'shorten' | 'formal' | 'friendlier' | 'arabic' }
+ *         action?: 'fix' | 'shorten' | 'formal' | 'friendlier' | 'arabic',
+ *         keep?: string[] (glossary: never changed), instruction?: string (the user's own quick action,
+ *         instead of action), explain?: boolean, explainLanguage?: string (default "English") }
+ * Returns: { result, model } (+ notes: string[] when explain is true)
  */
 router.post('/fix-text', async (req, res, next) => {
   try {
-    const { text, tone, model, action = 'fix' } = req.body || {};
+    const { text, tone, model, action = 'fix', keep, instruction, explain = false, explainLanguage = 'English' } = req.body || {};
 
     // Validation
     if (!text) {
@@ -148,16 +172,40 @@ router.post('/fix-text', async (req, res, next) => {
       });
     }
 
+    const [keepError, keepWords] = checkKeep(keep);
+    if (keepError) {
+      return res.status(400).json({ error: 'Validation error', message: keepError });
+    }
+    if (instruction !== undefined && instruction !== null &&
+        (typeof instruction !== 'string' || !instruction.trim() || instruction.length > MAX_INSTRUCTION_LENGTH)) {
+      return res.status(400).json({
+        error: 'Validation error',
+        message: `instruction must be a non-empty string of up to ${MAX_INSTRUCTION_LENGTH} characters`
+      });
+    }
+    if (typeof explain !== 'boolean') {
+      return res.status(400).json({ error: 'Validation error', message: 'explain must be true or false' });
+    }
+    if (typeof explainLanguage !== 'string' || !LANGUAGE.test(explainLanguage)) {
+      return res.status(400).json({ error: 'Validation error', message: 'explainLanguage must be a language name, e.g. "Arabic"' });
+    }
+
     // Default tone to professional if not provided
     const selectedTone = tone || 'professional';
 
     // Call service to fix text
-    const out = await textService.fixText(text, selectedTone, model || undefined, action);
+    const out = await textService.fixText(text, selectedTone, model || undefined, action, {
+      keep: keepWords,
+      instruction: instruction ? instruction.trim() : undefined,
+      explain,
+      explainLanguage
+    });
 
     // model = the one that actually answered (differs from the pick when a fallback stepped in)
     res.status(200).json({
       result: out.text,
-      model: out.model
+      model: out.model,
+      ...(explain && { notes: out.notes || [] })
     });
   } catch (error) {
     // Pass error to error handling middleware
