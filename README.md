@@ -105,9 +105,19 @@ overloaded the server falls back to the default model and then `GEMINI_FALLBACK_
 Response:
 ```json
 {
-  "result": "improved text here"
+  "result": "improved text here",
+  "model": "gemini-3.5-flash-lite"
 }
 ```
+
+`model` is the model that actually answered (a fallback, or `openrouter:<model>`, when the picked one was unavailable).
+
+Optional `action` (quick commands; default `fix`):
+- `fix` - the normal fix in the chosen tone
+- `shorten` - same points, fewer words
+- `formal` - more formal and polished (one-off, ignores `tone`)
+- `friendlier` - warmer, softer, more polite (one-off, ignores `tone`)
+- `arabic` - translate into Arabic, or correct it in Arabic when it already is
 
 **Tone options:**
 - `professional` (default) - Formal, business-appropriate
@@ -135,7 +145,7 @@ Response:
 }
 ```
 
-`POST /api/translate-image` takes the same optional `model` field.
+`POST /api/translate-image` takes the same optional `model` field and also answers with the `model` that answered.
 
 ## Error Handling
 

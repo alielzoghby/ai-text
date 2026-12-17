@@ -27,7 +27,7 @@ const openrouter = {
    * @param {string} options.systemMessage - System message/prompt
    * @param {string} options.userMessage - User message/text
    * @param {number} options.maxTokens - Maximum tokens to generate
-   * @returns {Promise<string>} - Generated text
+   * @returns {Promise<{text: string, model: string}>} - Generated text and "openrouter:<model>"
    */
   async generateCompletion({ systemMessage, userMessage, maxTokens = 200 }) {
     if (!API_KEY) {
@@ -45,9 +45,10 @@ const openrouter = {
         }
       ];
 
+      // openai/gpt-3.5-turbo was removed from OpenRouter (404). Override with OPENROUTER_MODEL.
+      const model = process.env.OPENROUTER_MODEL || 'anthropic/claude-haiku-5.5';
       const response = await openRouterClient.chat.send({
-        // openai/gpt-3.5-turbo was removed from OpenRouter (404). Override with OPENROUTER_MODEL.
-        model: process.env.OPENROUTER_MODEL || 'anthropic/claude-haiku-5.5',
+        model,
         messages: messages,
         max_tokens: maxTokens,
         stream: false
@@ -59,7 +60,7 @@ const openrouter = {
         throw new Error('No response received from OpenRouter API');
       }
 
-      return generatedText;
+      return { text: generatedText, model: `openrouter:${response.model || model}` };
     } catch (error) {
       // Handle OpenRouter SDK errors
       if (error.status) {
