@@ -66,6 +66,39 @@ router.post('/translate-image', async (req, res, next) => {
 });
 
 /**
+ * POST /api/translate-text
+ * Body: { text: string, targetLanguage?: string (default "Arabic"), model?: string }
+ * Returns: { translation, model }
+ */
+router.post('/translate-text', async (req, res, next) => {
+  try {
+    const { text, targetLanguage = 'Arabic', model } = req.body || {};
+
+    if (typeof text !== 'string' || text.trim().length === 0) {
+      return res.status(400).json({ error: 'Validation error', message: 'text (a non-empty string) is required' });
+    }
+    if (text.length > textService.MAX_TRANSLATE_LENGTH) {
+      return res.status(400).json({
+        error: 'Validation error',
+        message: `Text exceeds maximum length of ${textService.MAX_TRANSLATE_LENGTH} characters`
+      });
+    }
+    if (typeof targetLanguage !== 'string' || !/^[\p{L} ()-]{2,40}$/u.test(targetLanguage)) {
+      return res.status(400).json({ error: 'Validation error', message: 'targetLanguage must be a language name, e.g. "Arabic"' });
+    }
+    const modelError = checkModel(model);
+    if (modelError) {
+      return res.status(400).json({ error: 'Validation error', message: modelError });
+    }
+
+    const out = await textService.translateText(text, targetLanguage, model || undefined);
+    res.status(200).json({ translation: out.text, model: out.model });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * POST /api/fix-text
  * Fixes and improves text with the configured provider
  * Body: { text: string, tone?: string, model?: string (Gemini only, one of GET /api/models allowed),

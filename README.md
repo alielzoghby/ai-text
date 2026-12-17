@@ -67,6 +67,13 @@ npm run dev
 npm start
 ```
 
+5. Run the tests (no keys or network needed: Gemini and OpenRouter are faked):
+```bash
+npm test
+```
+They cover the API key, validation, quick actions, per-request models, retries, model fallbacks,
+timeouts, the OpenRouter fallback and all three translate / fix endpoints. Run them before every push.
+
 ## API Endpoints
 
 ### Health Check
@@ -146,6 +153,23 @@ Response:
 ```
 
 `POST /api/translate-image` takes the same optional `model` field and also answers with the `model` that answered.
+
+### Translate Text
+```
+POST /api/translate-text
+```
+
+Request body (`targetLanguage` defaults to `Arabic`; `model` is optional, as above):
+```json
+{ "text": "Good morning, the build is ready", "targetLanguage": "Arabic" }
+```
+
+Response:
+```json
+{ "translation": "...", "model": "gemini-3.5-flash-lite" }
+```
+
+For text the user is reading (selected anywhere on screen). Maximum 4000 characters.
 
 ## Error Handling
 
