@@ -68,11 +68,12 @@ router.post('/translate-image', async (req, res, next) => {
 /**
  * POST /api/fix-text
  * Fixes and improves text with the configured provider
- * Body: { text: string, tone?: string, model?: string (Gemini only, one of GET /api/models allowed) }
+ * Body: { text: string, tone?: string, model?: string (Gemini only, one of GET /api/models allowed),
+ *         action?: 'fix' | 'shorten' | 'formal' | 'friendlier' | 'arabic' }
  */
 router.post('/fix-text', async (req, res, next) => {
   try {
-    const { text, tone, model } = req.body || {};
+    const { text, tone, model, action = 'fix' } = req.body || {};
 
     // Validation
     if (!text) {
@@ -107,15 +108,23 @@ router.post('/fix-text', async (req, res, next) => {
     if (modelError) {
       return res.status(400).json({ error: 'Validation error', message: modelError });
     }
+    if (!textService.ACTION_NAMES.includes(action)) {
+      return res.status(400).json({
+        error: 'Validation error',
+        message: `action must be one of: ${textService.ACTION_NAMES.join(', ')}`
+      });
+    }
 
     // Default tone to professional if not provided
     const selectedTone = tone || 'professional';
 
     // Call service to fix text
-    const result = await textService.fixText(text, selectedTone, model || undefined);
+    const out = await textService.fixText(text, selectedTone, model || undefined, action);
 
+    // model = the one that actually answered (differs from the pick when a fallback stepped in)
     res.status(200).json({
-      result
+      result: out.text,
+      model: out.model
     });
   } catch (error) {
     // Pass error to error handling middleware

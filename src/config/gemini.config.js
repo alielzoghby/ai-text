@@ -112,6 +112,7 @@ const generateOnce = async (model, body, timeoutMs) => {
  * generateContent with retries and model fallback.
  * Transient errors are retried with backoff, then the next model in the chain is tried,
  * all within TOTAL_BUDGET_MS. Errors carry messages the error middleware maps to status codes.
+ * Resolves to { text, model } where model is the one that actually answered.
  * @param {string} model - preferred model; the configured default and FALLBACK_MODELS follow it
  * @param {string} defaultModel - the configured model for this kind of request
  * @param {Object} body - generateContent request body
@@ -131,7 +132,8 @@ const generate = async (model, body, attemptTimeoutMs, defaultModel = model) => 
       const left = deadline - Date.now();
       if (left < 1000) throw lastError || transient(UNAVAILABLE);
       try {
-        return await generateOnce(current, body, Math.min(attemptTimeoutMs, left));
+        const text = await generateOnce(current, body, Math.min(attemptTimeoutMs, left));
+        return { text, model: current };
       } catch (error) {
         if (!error.transient) throw error;
         lastError = error;
@@ -191,7 +193,7 @@ const gemini = {
    * @param {string} options.userMessage - User message/text
    * @param {number} options.maxTokens - Maximum output tokens
    * @param {string} [options.model] - one of the allowed models; default GEMINI_MODEL
-   * @returns {Promise<string>} - Generated text
+   * @returns {Promise<{text: string, model: string}>} - Generated text and the model that answered
    */
   async generateCompletion({ systemMessage, userMessage, maxTokens = 1000, model }) {
     return generate(model || MODEL, {
@@ -208,7 +210,7 @@ const gemini = {
    * @param {string} options.mimeType - image/png | image/jpeg | image/webp
    * @param {string} options.targetLanguage - e.g. "Arabic"
    * @param {string} [options.model] - one of the allowed models; default GEMINI_VISION_MODEL
-   * @returns {Promise<{blocks: Array<{box_2d: number[], text: string, translation: string}>, full_translation: string}>}
+   * @returns {Promise<{blocks: Array<{box_2d: number[], text: string, translation: string}>, full_translation: string, model: string}>}
    *   box_2d is [ymin, xmin, ymax, xmax] normalized to 0-1000.
    */
   async translateImage({ imageBase64, mimeType, targetLanguage, model }) {
@@ -225,7 +227,7 @@ const gemini = {
       'If there is no text, return an empty blocks array and an empty full_translation.'
     ].join(' ');
 
-    const raw = await generate(model || VISION_MODEL, {
+    const { text: raw, model: usedModel } = await generate(model || VISION_MODEL, {
       contents: [{
         role: 'user',
         parts: [{ inlineData: { mimeType, data: imageBase64 } }, { text: prompt }]
@@ -257,7 +259,8 @@ const gemini = {
 
     return {
       blocks,
-      full_translation: String(parsed.full_translation || '').trim()
+      full_translation: String(parsed.full_translation || '').trim(),
+      model: usedModel
     };
   }
 };
