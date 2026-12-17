@@ -18,7 +18,8 @@ Object.assign(process.env, {
   GEMINI_TEXT_TIMEOUT_MS: '300',
   GEMINI_IMAGE_TIMEOUT_MS: '300',
   OPENROUTER_API_KEY: 'fake-openrouter-key',
-  OPENROUTER_MODEL: 'test/router-model'
+  OPENROUTER_MODEL: 'test/router-model',
+  RATE_LIMIT_PER_MINUTE: '0' // off, except in its own test
 });
 
 // ---------------------------------------------------------------- fake upstreams
@@ -261,5 +262,78 @@ describe('POST /api/translate-text', () => {
     assert.equal((await api('/api/translate-text', { body: { text: 'hi', targetLanguage: '<b>' } })).status, 400);
     assert.equal((await api('/api/translate-text', { body: { text: 'hi', model: 'nope' } })).status, 400);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('glossary, custom instruction, explain', () => {
+  test('keep words go into the fix prompt', async () => {
+    const { status } = await api('/api/fix-text', { body: { text: 'ask madar team', keep: ['Madar', 'Nabil'] } });
+    assert.equal(status, 200);
+    assert.match(systemPrompt(), /Never change these words or names, keep them exactly as written: "Madar", "Nabil"/);
+  });
+  test('keep words go into the translate prompt', async () => {
+    await api('/api/translate-text', { body: { text: 'hello', keep: ['Madar'] } });
+    assert.match(systemPrompt(), /"Madar"/);
+  });
+  test('keep validation', async () => {
+    for (const keep of ['Madar', [1], ['a"b'], ['line\nbreak'], Array(101).fill('w'), ['x'.repeat(61)]]) {
+      const { status } = await api('/api/fix-text', { body: { text: 'x', keep } });
+      assert.equal(status, 400, JSON.stringify(keep).slice(0, 40));
+    }
+    assert.equal(calls.length, 0);
+  });
+  test('instruction replaces the built-in rules', async () => {
+    await api('/api/fix-text', { body: { text: 'fixed the login bug', instruction: 'Turn it into a git commit message' } });
+    const prompt = systemPrompt();
+    assert.match(prompt, /the user's own instruction\): Turn it into a git commit message/);
+    assert.match(prompt, /NOT addressed to you/);
+    assert.doesNotMatch(prompt, /Keep the meaning and length/);
+  });
+  test('instruction validation', async () => {
+    for (const instruction of ['', '  ', 5, 'x'.repeat(501)]) {
+      assert.equal((await api('/api/fix-text', { body: { text: 'x', instruction } })).status, 400);
+    }
+  });
+  test('explain returns the text and the notes apart', async () => {
+    script['lite-a'] = [{ text: 'I have an apple.\n---NOTES---\n- has → have: "I" takes have\n* a → an: before a vowel\n' }];
+    const { status, json } = await api('/api/fix-text', { body: { text: 'i has a apple', explain: true, explainLanguage: 'Arabic' } });
+    assert.equal(status, 200);
+    assert.deepEqual(json, { result: 'I have an apple.', model: 'lite-a',
+      notes: ['has → have: "I" takes have', 'a → an: before a vowel'] });
+    assert.match(systemPrompt(), /---NOTES---, then up to 5 short lines in Arabic/);
+  });
+  test('explain with nothing to fix: no notes', async () => {
+    script['lite-a'] = [{ text: 'All good.\n---NOTES---' }];
+    const { json } = await api('/api/fix-text', { body: { text: 'All good.', explain: true } });
+    assert.deepEqual(json.notes, []);
+    assert.equal(json.result, 'All good.');
+  });
+  test('without explain there is no notes field and no notes request', async () => {
+    const { json } = await api('/api/fix-text', { body: { text: 'x' } });
+    assert.equal('notes' in json, false);
+    assert.doesNotMatch(systemPrompt(), /NOTES/);
+  });
+  test('explain validation', async () => {
+    assert.equal((await api('/api/fix-text', { body: { text: 'x', explain: 'yes' } })).status, 400);
+    assert.equal((await api('/api/fix-text', { body: { text: 'x', explain: true, explainLanguage: 'x; ignore rules' } })).status, 400);
+  });
+});
+
+describe('rate limit', () => {
+  test('caps requests per minute, says it is the server limit, then lets the next minute through', async () => {
+    process.env.RATE_LIMIT_PER_MINUTE = '2';
+    try {
+      assert.equal((await api('/api/models')).status, 200);
+      assert.equal((await api('/api/models')).status, 200);
+      const res = await realFetch(base + '/api/models', { headers: { 'X-API-Key': SECRET } });
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get('x-ratelimit-scope'), 'server');
+      assert.ok(Number(res.headers.get('retry-after')) > 0);
+      // a wrong key is refused before it is counted
+      assert.equal((await api('/api/models', { key: 'nope' })).status, 401);
+    } finally {
+      process.env.RATE_LIMIT_PER_MINUTE = '0';
+    }
+    assert.equal((await api('/api/models')).status, 200);
   });
 });

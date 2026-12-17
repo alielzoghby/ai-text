@@ -49,6 +49,7 @@ API_SECRET=a_long_random_string
 # GEMINI_ALLOWED_MODELS=model-x          (extra models clients may pick per request; the ones above are always allowed)
 # fix-text falls back to OpenRouter when Gemini stays unavailable and OPENROUTER_API_KEY is set.
 # OPENROUTER_MODEL=anthropic/claude-haiku-5.5
+# RATE_LIMIT_PER_MINUTE=30               (requests per client per minute on /api; 0 = off)
 
 # Optional: For tracking (used in API headers)
 APP_URL=http://localhost:3000
@@ -72,7 +73,9 @@ npm start
 npm test
 ```
 They cover the API key, validation, quick actions, per-request models, retries, model fallbacks,
-timeouts, the OpenRouter fallback and all three translate / fix endpoints. Run them before every push.
+timeouts, the OpenRouter fallback, the glossary, custom instructions, explanations, line layout, the rate
+limit and all three translate / fix endpoints. GitHub Actions runs them on every pull request
+(`.github/workflows/test.yml`).
 
 ## API Endpoints
 
@@ -91,6 +94,10 @@ Response:
 ```
 
 All `/api/*` endpoints need the header `X-API-Key: <API_SECRET>` when `API_SECRET` is set; otherwise they answer `401`.
+
+Each client (API key + IP) may send `RATE_LIMIT_PER_MINUTE` requests a minute (default 30). Over that the
+server answers `429` with `Retry-After` and `X-RateLimit-Scope: server`. The counts are kept in memory, so on
+Vercel every running instance counts on its own: it slows a leaked key down, it is not an exact limit.
 
 ### Fix Text
 ```
@@ -126,6 +133,14 @@ Optional `action` (quick commands; default `fix`):
 - `friendlier` - warmer, softer, more polite (one-off, ignores `tone`)
 - `arabic` - translate into Arabic, or correct it in Arabic when it already is
 
+More optional fields:
+- `keep` - list of words and names never to change (the client's glossary), up to 100, each up to 60 characters
+- `instruction` - your own quick action, e.g. `"Turn it into a git commit message"` (up to 500 characters); used instead of `action`
+- `explain: true` - also return `notes`: up to 5 short lines on the mistakes that were fixed, in `explainLanguage` (default `English`)
+
+Line breaks and blank lines of the draft are kept: when the model keeps the same lines but drops the blank
+lines between them, the server puts them back.
+
 **Tone options:**
 - `professional` (default) - Formal, business-appropriate
 - `friendly` - Warm, approachable, conversational
@@ -134,7 +149,7 @@ Optional `action` (quick commands; default `fix`):
 
 **Limitations:**
 - Maximum text length: 2000 characters
-- Maximum tokens: 200
+- Maximum tokens: 1000
 
 ### Models
 ```
@@ -159,7 +174,7 @@ Response:
 POST /api/translate-text
 ```
 
-Request body (`targetLanguage` defaults to `Arabic`; `model` is optional, as above):
+Request body (`targetLanguage` defaults to `Arabic`; `model` and `keep` are optional, as above):
 ```json
 { "text": "Good morning, the build is ready", "targetLanguage": "Arabic" }
 ```
