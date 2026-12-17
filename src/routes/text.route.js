@@ -119,6 +119,62 @@ router.post('/translate-text', async (req, res, next) => {
   }
 });
 
+const MAX_HINT_LENGTH = 300;
+
+/** Shared checks for text + model + keep (+ language). Returns [error, keepWords]. */
+const checkCommon = ({ text, model, keep, language, maxLength }) => {
+  if (typeof text !== 'string' || text.trim().length === 0) return ['text (a non-empty string) is required', []];
+  if (text.length > maxLength) return [`Text exceeds maximum length of ${maxLength} characters`, []];
+  if (typeof language !== 'string' || !LANGUAGE.test(language)) return ['language must be a language name, e.g. "Arabic"', []];
+  const modelError = checkModel(model);
+  if (modelError) return [modelError, []];
+  return checkKeep(keep);
+};
+
+/**
+ * POST /api/suggest-reply
+ * Body: { text: the message you received, tone?: professional|friendly|casual|formal, language?: string
+ *         (default "English"), hint?: string (what you want to say, up to 300), model?, keep? }
+ * Returns: { reply, model }
+ */
+router.post('/suggest-reply', async (req, res, next) => {
+  try {
+    const { text, tone = 'professional', language = 'English', hint, model, keep } = req.body || {};
+    const [error, keepWords] = checkCommon({ text, model, keep, language, maxLength: textService.MAX_TRANSLATE_LENGTH });
+    if (error) return res.status(400).json({ error: 'Validation error', message: error });
+    if (!['professional', 'friendly', 'casual', 'formal'].includes(tone)) {
+      return res.status(400).json({ error: 'Validation error', message: 'tone must be one of: professional, friendly, casual, formal' });
+    }
+    if (hint !== undefined && hint !== null && hint !== '' &&
+        (typeof hint !== 'string' || hint.length > MAX_HINT_LENGTH)) {
+      return res.status(400).json({ error: 'Validation error', message: `hint must be a string of up to ${MAX_HINT_LENGTH} characters` });
+    }
+    const out = await textService.suggestReply(text, {
+      tone, language, hint: hint ? hint.trim() : undefined, keep: keepWords, model: model || undefined
+    });
+    res.status(200).json({ reply: out.text, model: out.model });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/summarize
+ * Body: { text: message / thread / email (up to 12000), language?: string (default "Arabic"), model?, keep? }
+ * Returns: { summary, model }
+ */
+router.post('/summarize', async (req, res, next) => {
+  try {
+    const { text, language = 'Arabic', model, keep } = req.body || {};
+    const [error, keepWords] = checkCommon({ text, model, keep, language, maxLength: textService.MAX_SUMMARY_LENGTH });
+    if (error) return res.status(400).json({ error: 'Validation error', message: error });
+    const out = await textService.summarize(text, { language, keep: keepWords, model: model || undefined });
+    res.status(200).json({ summary: out.text, model: out.model });
+  } catch (error) {
+    next(error);
+  }
+});
+
 /**
  * POST /api/fix-text
  * Fixes and improves text with the configured provider

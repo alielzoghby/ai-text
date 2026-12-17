@@ -74,7 +74,7 @@ npm test
 ```
 They cover the API key, validation, quick actions, per-request models, retries, model fallbacks,
 timeouts, the OpenRouter fallback, the glossary, custom instructions, explanations, line layout, the rate
-limit and all three translate / fix endpoints. GitHub Actions runs them on every pull request
+limit and every endpoint (fix, translate, reply, summarize). GitHub Actions runs them on every pull request
 (`.github/workflows/test.yml`).
 
 ## API Endpoints
@@ -185,6 +185,34 @@ Response:
 ```
 
 For text the user is reading (selected anywhere on screen). Maximum 4000 characters.
+
+### Suggest a Reply
+```
+POST /api/suggest-reply
+```
+
+Drafts a reply to a message you received (selected in a chat or email).
+```json
+{ "text": "Can you check the build today?", "tone": "friendly", "language": "English", "hint": "yes, after lunch" }
+```
+`tone` (default `professional`), `language` (default `English`), `hint` (what you want to say, up to 300
+characters), `model` and `keep` are optional. The model leaves `[placeholders]` instead of inventing dates,
+numbers or decisions. Maximum 4000 characters.
+
+Response: `{ "reply": "...", "model": "..." }`
+
+### Summarize
+```
+POST /api/summarize
+```
+
+Up to 6 bullet points: the main point, decisions, requests and action items, open questions.
+```json
+{ "text": "long thread or email", "language": "Arabic" }
+```
+`language` defaults to `Arabic`; `model` and `keep` are optional. Maximum 12000 characters.
+
+Response: `{ "summary": "- ...\n- ...", "model": "..." }`
 
 ## Error Handling
 
