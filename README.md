@@ -37,6 +37,9 @@ NODE_ENV=development
 # Provider: set GEMINI_API_KEY to use Google Gemini (free tier), or OPENROUTER_API_KEY for OpenRouter.
 GEMINI_API_KEY=your_gemini_api_key_here
 OPENROUTER_API_KEY=your_openrouter_api_key_here
+# Required in production: clients must send it as the X-API-Key header (/health stays open).
+# Leave it unset only for local development.
+API_SECRET=a_long_random_string
 # Optional overrides
 # AI_PROVIDER=gemini|openrouter        (default: gemini when GEMINI_API_KEY is set)
 # GEMINI_MODEL=gemini-3.5-flash-lite
@@ -79,6 +82,8 @@ Response:
   "uptime": 123.456
 }
 ```
+
+All `/api/*` endpoints need the header `X-API-Key: <API_SECRET>` when `API_SECRET` is set; otherwise they answer `401`.
 
 ### Fix Text
 ```
