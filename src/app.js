@@ -32,9 +32,11 @@ app.use('/api', authMiddleware, textRoutes);
 // Global error handling middleware (must be last)
 app.use(errorMiddleware);
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+// Start server (tests import the app and listen on a free port themselves)
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+}
 
 export default app;
