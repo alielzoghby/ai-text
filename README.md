@@ -40,6 +40,10 @@ OPENROUTER_API_KEY=your_openrouter_api_key_here
 # Optional overrides
 # AI_PROVIDER=gemini|openrouter        (default: gemini when GEMINI_API_KEY is set)
 # GEMINI_MODEL=gemini-3.5-flash-lite
+# GEMINI_FALLBACK_MODELS=model-a,model-b  (tried in order when the main model is overloaded / rate limited)
+# GEMINI_ATTEMPTS_PER_MODEL=2           GEMINI_TOTAL_BUDGET_MS=55000
+# GEMINI_TEXT_TIMEOUT_MS=15000          GEMINI_IMAGE_TIMEOUT_MS=40000
+# fix-text falls back to OpenRouter when Gemini stays unavailable and OPENROUTER_API_KEY is set.
 # OPENROUTER_MODEL=anthropic/claude-haiku-5.5
 
 # Optional: For tracking (used in API headers)

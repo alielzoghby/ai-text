@@ -23,6 +23,8 @@ const errorMiddleware = (err, req, res, next) => {
       statusCode = 429;
     } else if (err.message.includes('exceeds maximum')) {
       statusCode = 400;
+    } else if (err.message.includes('temporarily unavailable')) {
+      statusCode = 503;
     }
   }
 
