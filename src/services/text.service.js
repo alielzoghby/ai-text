@@ -57,10 +57,11 @@ const getSystemMessage = (tone) => {
  * Fixes and improves text using the configured AI provider
  * @param {string} text - The text to fix and improve
  * @param {string} tone - The desired tone (professional | friendly | casual | formal)
+ * @param {string} [model] - Gemini model picked by the client (already checked by the route)
  * @returns {Promise<string>} - The improved text
  * @throws {Error} - If validation fails or OpenRouter API call fails
  */
-const fixText = async (text, tone = 'professional') => {
+const fixText = async (text, tone = 'professional', model) => {
   // Validation
   if (!text || typeof text !== 'string') {
     throw new Error('Text is required and must be a string');
@@ -81,7 +82,8 @@ const fixText = async (text, tone = 'professional') => {
   try {
     const systemMessage = getSystemMessage(tone);
 
-    const request = { systemMessage, userMessage: text, maxTokens: MAX_TOKENS };
+    // `model` only applies to Gemini; OpenRouter uses OPENROUTER_MODEL.
+    const request = { systemMessage, userMessage: text, maxTokens: MAX_TOKENS, model };
     const provider = getProvider();
 
     try {
@@ -103,7 +105,11 @@ const fixText = async (text, tone = 'professional') => {
   }
 };
 
+/** "gemini" or "openrouter": who answers fix-text right now. */
+const providerName = () => (getProvider() === gemini ? 'gemini' : 'openrouter');
+
 export default {
   fixText,
+  providerName,
   MAX_TEXT_LENGTH
 };

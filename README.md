@@ -43,6 +43,7 @@ OPENROUTER_API_KEY=your_openrouter_api_key_here
 # GEMINI_FALLBACK_MODELS=model-a,model-b  (tried in order when the main model is overloaded / rate limited)
 # GEMINI_ATTEMPTS_PER_MODEL=2           GEMINI_TOTAL_BUDGET_MS=55000
 # GEMINI_TEXT_TIMEOUT_MS=15000          GEMINI_IMAGE_TIMEOUT_MS=40000
+# GEMINI_ALLOWED_MODELS=model-x          (extra models clients may pick per request; the ones above are always allowed)
 # fix-text falls back to OpenRouter when Gemini stays unavailable and OPENROUTER_API_KEY is set.
 # OPENROUTER_MODEL=anthropic/claude-haiku-5.5
 
@@ -88,9 +89,13 @@ Request body:
 ```json
 {
   "text": "your text here",
-  "tone": "professional"
+  "tone": "professional",
+  "model": "gemini-3.1-flash-lite"
 }
 ```
+
+`model` is optional (Gemini only). It must be one of `allowed` from `GET /api/models`; when it is
+overloaded the server falls back to the default model and then `GEMINI_FALLBACK_MODELS`.
 
 Response:
 ```json
@@ -108,6 +113,24 @@ Response:
 **Limitations:**
 - Maximum text length: 2000 characters
 - Maximum tokens: 200
+
+### Models
+```
+GET /api/models
+```
+
+Response:
+```json
+{
+  "provider": "gemini",
+  "text": "gemini-3.5-flash-lite",
+  "image": "gemini-3.5-flash-lite",
+  "fallbacks": ["gemini-3.1-flash-lite", "gemini-3.8-flash"],
+  "allowed": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
+}
+```
+
+`POST /api/translate-image` takes the same optional `model` field.
 
 ## Error Handling
 

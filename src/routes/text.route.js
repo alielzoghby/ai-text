@@ -6,14 +6,32 @@ const router = express.Router();
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
+/** Optional per-request model: must be one the server allows. Returns an error message or null. */
+const checkModel = (model) => {
+  if (model === undefined || model === null || model === '') return null;
+  if (typeof model !== 'string' || !gemini.isAllowedModel(model)) {
+    return `model must be one of: ${gemini.models().allowed.join(', ')}`;
+  }
+  return null;
+};
+
+/**
+ * GET /api/models
+ * The models the server uses by default and the ones a client may pick.
+ * Returns: { provider, text, image, fallbacks: string[], allowed: string[] }
+ */
+router.get('/models', (req, res) => {
+  res.status(200).json({ provider: textService.providerName(), ...gemini.models() });
+});
+
 /**
  * POST /api/translate-image
- * Body: { image: base64 PNG/JPEG/WebP, mimeType?: string, targetLanguage?: string }
+ * Body: { image: base64 PNG/JPEG/WebP, mimeType?: string, targetLanguage?: string, model?: string }
  * Returns: { blocks: [{ box_2d: [ymin, xmin, ymax, xmax] (0-1000), text, translation }], full_translation }
  */
 router.post('/translate-image', async (req, res, next) => {
   try {
-    const { image, mimeType = 'image/png', targetLanguage = 'Arabic' } = req.body || {};
+    const { image, mimeType = 'image/png', targetLanguage = 'Arabic', model } = req.body || {};
 
     if (typeof image !== 'string' || image.length === 0) {
       return res.status(400).json({ error: 'Validation error', message: 'image (base64) is required' });
@@ -27,6 +45,10 @@ router.post('/translate-image', async (req, res, next) => {
     if (typeof targetLanguage !== 'string' || !/^[\p{L} ()-]{2,40}$/u.test(targetLanguage)) {
       return res.status(400).json({ error: 'Validation error', message: 'targetLanguage must be a language name, e.g. "Arabic"' });
     }
+    const modelError = checkModel(model);
+    if (modelError) {
+      return res.status(400).json({ error: 'Validation error', message: modelError });
+    }
     if (!gemini.isConfigured()) {
       return res.status(501).json({ error: 'Not configured', message: 'Image translation needs GEMINI_API_KEY' });
     }
@@ -34,7 +56,8 @@ router.post('/translate-image', async (req, res, next) => {
     const result = await gemini.translateImage({
       imageBase64: image.replace(/\s/g, ''),
       mimeType,
-      targetLanguage
+      targetLanguage,
+      model: model || undefined
     });
     res.status(200).json(result);
   } catch (error) {
@@ -44,11 +67,12 @@ router.post('/translate-image', async (req, res, next) => {
 
 /**
  * POST /api/fix-text
- * Fixes and improves text using OpenRouter API
+ * Fixes and improves text with the configured provider
+ * Body: { text: string, tone?: string, model?: string (Gemini only, one of GET /api/models allowed) }
  */
 router.post('/fix-text', async (req, res, next) => {
   try {
-    const { text, tone } = req.body;
+    const { text, tone, model } = req.body || {};
 
     // Validation
     if (!text) {
@@ -79,11 +103,16 @@ router.post('/fix-text', async (req, res, next) => {
       });
     }
 
+    const modelError = checkModel(model);
+    if (modelError) {
+      return res.status(400).json({ error: 'Validation error', message: modelError });
+    }
+
     // Default tone to professional if not provided
     const selectedTone = tone || 'professional';
 
     // Call service to fix text
-    const result = await textService.fixText(text, selectedTone);
+    const result = await textService.fixText(text, selectedTone, model || undefined);
 
     res.status(200).json({
       result
