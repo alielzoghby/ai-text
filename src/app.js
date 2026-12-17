@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import textRoutes from './routes/text.route.js';
 import errorMiddleware from './middlewares/error.middleware.js';
+import authMiddleware from './middlewares/auth.middleware.js';
 
 // Load environment variables
 dotenv.config();
@@ -25,8 +26,8 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Routes
-app.use('/api', textRoutes);
+// Routes (/health above stays open; everything under /api needs the API key when API_SECRET is set)
+app.use('/api', authMiddleware, textRoutes);
 
 // Global error handling middleware (must be last)
 app.use(errorMiddleware);
