@@ -14,28 +14,60 @@ const thinkingConfig = () =>
     ? {}
     : { thinkingConfig: { thinkingLevel: process.env.GEMINI_THINKING_LEVEL || 'MINIMAL' } };
 
-/**
- * POST generateContent and return the concatenated answer text.
- * Errors carry messages the error middleware maps to status codes.
- */
-const generate = async (model, body) => {
-  if (!API_KEY) {
-    throw new Error('GEMINI_API_KEY is not set in environment variables');
-  }
+// Models tried, in order, when the previous one is overloaded / rate limited / timing out.
+// Comma-separated, e.g. GEMINI_FALLBACK_MODELS=gemini-3.5-flash. Each model has its own free-tier quota.
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS || '')
+  .split(',')
+  .map((m) => m.trim())
+  .filter(Boolean);
 
+const num = (value, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+// Attempts per model on a transient error (503 overloaded, 500, 429, timeout, network).
+const ATTEMPTS_PER_MODEL = num(process.env.GEMINI_ATTEMPTS_PER_MODEL, 2);
+// Whole request budget across retries and fallbacks; keep it under the host's function timeout.
+const TOTAL_BUDGET_MS = num(process.env.GEMINI_TOTAL_BUDGET_MS, 55000);
+// One call that runs longer than this is cut and retried (a stuck call rarely recovers).
+const TEXT_TIMEOUT_MS = num(process.env.GEMINI_TEXT_TIMEOUT_MS, 15000);
+const IMAGE_TIMEOUT_MS = num(process.env.GEMINI_IMAGE_TIMEOUT_MS, 40000);
+
+const UNAVAILABLE = 'Gemini service is temporarily unavailable. Please try again later.';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** An error that another attempt (or another model) may get past. */
+const transient = (message, retryAfterMs) =>
+  Object.assign(new Error(message), { transient: true, retryAfterMs });
+
+/** Gemini puts the suggested wait in error.details[].retryDelay ("12s"). */
+const retryDelayMs = (data) => {
+  const delay = (data?.error?.details || []).find((d) => d?.retryDelay)?.retryDelay;
+  const seconds = parseFloat(delay);
+  return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+};
+
+/**
+ * One generateContent call, aborted after timeoutMs.
+ * Returns the concatenated answer text.
+ */
+const generateOnce = async (model, body, timeoutMs) => {
   const url = `${BASE_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(API_KEY)}`;
   let response;
+  let data;
   try {
     response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
     });
+    data = await response.json().catch(() => ({}));
   } catch (error) {
-    throw new Error('Gemini service is temporarily unavailable. Please try again later.');
+    // Network failure or our own timeout.
+    throw transient(UNAVAILABLE);
   }
-
-  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     const status = response.status;
@@ -44,10 +76,10 @@ const generate = async (model, body) => {
       throw new Error('Gemini API key is invalid or missing');
     }
     if (status === 429) {
-      throw new Error('Gemini API rate limit exceeded. Please try again later.');
+      throw transient('Gemini API rate limit exceeded. Please try again later.', retryDelayMs(data));
     }
     if (status >= 500) {
-      throw new Error('Gemini service is temporarily unavailable. Please try again later.');
+      throw transient(UNAVAILABLE);
     }
     throw new Error(detail);
   }
@@ -64,6 +96,44 @@ const generate = async (model, body) => {
     throw new Error(`No response received from Gemini API (reason: ${reason})`);
   }
   return text;
+};
+
+/**
+ * generateContent with retries and model fallback.
+ * Transient errors are retried with backoff, then the next model in the chain is tried,
+ * all within TOTAL_BUDGET_MS. Errors carry messages the error middleware maps to status codes.
+ * @param {string} model - preferred model; FALLBACK_MODELS follow it
+ * @param {Object} body - generateContent request body
+ * @param {number} attemptTimeoutMs - max time for a single call
+ */
+const generate = async (model, body, attemptTimeoutMs) => {
+  if (!API_KEY) {
+    throw new Error('GEMINI_API_KEY is not set in environment variables');
+  }
+
+  const models = [model, ...FALLBACK_MODELS.filter((m) => m !== model)];
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  let lastError;
+
+  for (const current of models) {
+    for (let attempt = 1; attempt <= ATTEMPTS_PER_MODEL; attempt++) {
+      const left = deadline - Date.now();
+      if (left < 1000) throw lastError || transient(UNAVAILABLE);
+      try {
+        return await generateOnce(current, body, Math.min(attemptTimeoutMs, left));
+      } catch (error) {
+        if (!error.transient) throw error;
+        lastError = error;
+        console.warn(`Gemini ${current} attempt ${attempt} failed: ${error.message}`);
+        if (attempt === ATTEMPTS_PER_MODEL) break; // move on to the next model now
+        // Backoff with jitter: ~0.6s, ~1.2s ... or what Gemini asked for (capped).
+        const wait = Math.min(error.retryAfterMs ?? 600 * 2 ** (attempt - 1) + Math.random() * 400, 5000);
+        if (Date.now() + wait >= deadline) break;
+        await sleep(wait);
+      }
+    }
+  }
+  throw lastError;
 };
 
 const TRANSLATE_IMAGE_SCHEMA = {
@@ -106,7 +176,7 @@ const gemini = {
       systemInstruction: { parts: [{ text: systemMessage }] },
       contents: [{ role: 'user', parts: [{ text: userMessage }] }],
       generationConfig: { maxOutputTokens: maxTokens, ...thinkingConfig() }
-    });
+    }, TEXT_TIMEOUT_MS);
   },
 
   /**
@@ -143,7 +213,7 @@ const gemini = {
         responseSchema: TRANSLATE_IMAGE_SCHEMA,
         ...thinkingConfig()
       }
-    });
+    }, IMAGE_TIMEOUT_MS);
 
     let parsed;
     try {

@@ -81,13 +81,19 @@ const fixText = async (text, tone = 'professional') => {
   try {
     const systemMessage = getSystemMessage(tone);
 
-    const improvedText = await getProvider().generateCompletion({
-      systemMessage,
-      userMessage: text,
-      maxTokens: MAX_TOKENS
-    });
+    const request = { systemMessage, userMessage: text, maxTokens: MAX_TOKENS };
+    const provider = getProvider();
 
-    return improvedText;
+    try {
+      return await provider.generateCompletion(request);
+    } catch (error) {
+      // Gemini still overloaded after its retries: answer from OpenRouter when it is set up.
+      if (error.transient && provider === gemini && process.env.OPENROUTER_API_KEY) {
+        console.warn(`Gemini unavailable (${error.message}); falling back to OpenRouter`);
+        return await openrouter.generateCompletion(request);
+      }
+      throw error;
+    }
   } catch (error) {
     // Re-throw provider errors (they're already formatted)
     if (error instanceof Error) {
